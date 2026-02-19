@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Snake Mobile Pro</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --snake-color: #22c55e;
+            --food-color: #ef4444;
+            --btn-bg: #334155;
+            --btn-active: #475569;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: white;
+            font-family: system-ui, -apple-system, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            height: 100vh;
+            overflow: hidden;
+            touch-action: none; /* 禁用系统自带的缩放和滚动 */
+        }
+
+        #game-info {
+            padding: 10px;
+            text-align: center;
+            width: 100%;
+        }
+
+        .score-box {
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 90vw;
+            height: 90vw;
+            max-width: 400px;
+            max-height: 400px;
+            background: black;
+            border: 3px solid #1e293b;
+            border-radius: 8px;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-radius: 5px;
+        }
+
+        .main-btn {
+            background-color: var(--snake-color);
+            color: var(--bg-color);
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.25rem;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 14px 0 rgba(34, 197, 94, 0.39);
+        }
+
+        #controls {
+            padding-bottom: env(safe-area-inset-bottom, 20px);
+            display: grid;
+            grid-template-areas: 
+                ". up ."
+                "left down right";
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .ctrl-btn {
+            width: 75px;
+            height: 75px;
+            background: var(--btn-bg);
+            border: none;
+            border-radius: 50%;
+            color: white;
+            font-size: 1.8rem;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .ctrl-btn:active {
+            background: var(--btn-active);
+            transform: scale(0.95);
+        }
+
+        #btn-up { grid-area: up; }
+        #btn-left { grid-area: left; }
+        #btn-down { grid-area: down; }
+        #btn-right { grid-area: right; }
+
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+    <div id="game-info">
+        <div class="score-box">得分: <span id="current-score">0</span></div>
+    </div>
+
+    <div id="canvas-container">
+        <canvas id="gameCanvas" width="400" height="400"></canvas>
+        <div id="overlay">
+            <h2 id="msg-title">经典贪吃蛇</h2>
+            <button id="start-btn" class="main-btn">开始游戏</button>
+        </div>
+    </div>
+
+    <div id="controls">
+        <button class="ctrl-btn" id="btn-up">↑</button>
+        <button class="ctrl-btn" id="btn-left">←</button>
+        <button class="ctrl-btn" id="btn-down">↓</button>
+        <button class="ctrl-btn" id="btn-right">→</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('current-score');
+        const overlay = document.getElementById('overlay');
+        const startBtn = document.getElementById('start-btn');
+        const msgTitle = document.getElementById('msg-title');
+
+        const GRID_SIZE = 20;
+        const TILE_COUNT = 20; // 400 / 20
+
+        let snake = [{x: 10, y: 10}];
+        let food = {x: 5, y: 5};
+        let dx = 0;
+        let dy = 0;
+        let score = 0;
+        let gameLoop = null;
+        let lastTime = 0;
+        let speed = 150;
+
+        function init() {
+            startBtn.addEventListener('click', startGame);
+            
+            // 绑定控制按钮
+            bindBtn('btn-up', 0, -1);
+            bindBtn('btn-down', 0, 1);
+            bindBtn('btn-left', -1, 0);
+            bindBtn('btn-right', 1, 0);
+
+            // 物理键盘支持
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'ArrowUp' && dy === 0) { dx = 0; dy = -1; }
+                if (e.key === 'ArrowDown' && dy === 0) { dx = 0; dy = 1; }
+                if (e.key === 'ArrowLeft' && dx === 0) { dx = -1; dy = 0; }
+                if (e.key === 'ArrowRight' && dx === 0) { dx = 1; dy = 0; }
+            });
+            
+            draw();
+        }
+
+        function bindBtn(id, x, y) {
+            const btn = document.getElementById(id);
+            const handler = (e) => {
+                e.preventDefault();
+                if (x !== 0 && dx === 0) { dx = x; dy = 0; }
+                if (y !== 0 && dy === 0) { dx = 0; dy = y; }
+            };
+            btn.addEventListener('touchstart', handler);
+            btn.addEventListener('mousedown', handler);
+        }
+
+        function startGame() {
+            snake = [{x: 10, y: 10}];
+            dx = 1; dy = 0;
+            score = 0;
+            speed = 150;
+            scoreEl.innerText = score;
+            overlay.classList.add('hidden');
+            if (gameLoop) clearInterval(gameLoop);
+            gameLoop = setInterval(update, speed);
+        }
+
+        function update() {
+            const head = {x: snake[0].x + dx, y: snake[0].y + dy};
+
+            // 撞墙检测
+            if (head.x < 0 || head.x >= TILE_COUNT || head.y < 0 || head.y >= TILE_COUNT) {
+                return gameOver();
+            }
+
+            // 撞自己检测
+            if (snake.some(s => s.x === head.x && s.y === head.y)) {
+                return gameOver();
+            }
+
+            snake.unshift(head);
+
+            // 吃食物
+            if (head.x === food.x && head.y === food.y) {
+                score += 10;
+                scoreEl.innerText = score;
+                placeFood();
+                // 加速
+                if (speed > 80) {
+                    clearInterval(gameLoop);
+                    speed -= 2;
+                    gameLoop = setInterval(update, speed);
+                }
+            } else {
+                snake.pop();
+            }
+
+            draw();
+        }
+
+        function placeFood() {
+            food = {
+                x: Math.floor(Math.random() * TILE_COUNT),
+                y: Math.floor(Math.random() * TILE_COUNT)
+            };
+            // 防止生成在蛇身上
+            if (snake.some(s => s.x === food.x && s.y === food.y)) placeFood();
+        }
+
+        function draw() {
+            // 背景
+            ctx.fillStyle = 'black';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 蛇
+            ctx.fillStyle = '#22c55e';
+            snake.forEach((s, index) => {
+                // 蛇头稍微亮点
+                if (index === 0) ctx.fillStyle = '#4ade80';
+                else ctx.fillStyle = '#22c55e';
+                ctx.fillRect(s.x * GRID_SIZE + 1, s.y * GRID_SIZE + 1, GRID_SIZE - 2, GRID_SIZE - 2);
+            });
+
+            // 食物
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(food.x * GRID_SIZE + 1, food.y * GRID_SIZE + 1, GRID_SIZE - 2, GRID_SIZE - 2);
+        }
+
+        function gameOver() {
+            clearInterval(gameLoop);
+            msgTitle.innerText = "游戏结束！得分: " + score;
+            startBtn.innerText = "再来一局";
+            overlay.classList.remove('hidden');
+        }
+
+        init();
+    </script>
+</body>
+</html>
